@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="isw-build" content="2026-12-12T05:00:19">
+<title>Daily Brief</title>
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; font-size: 1.05rem; line-height: 1.5; max-width: 30em; margin: 4em auto; padding: 0 1.5em; background: #1b1e23; color: #c9d1d9; }
+  h1 { font-size: 1.4rem; color: #f0f2f5; margin: 0 0 1em; }
+  label { display: block; font-weight: 600; color: #e6e9ef; margin-bottom: 0.2em; }
+  .hint { margin: 0 0 0.5em; color: #8b93a1; font-size: 0.9em; }
+  input { box-sizing: border-box; width: 100%; font: inherit; padding: 0.5em 0.6em; background: #10131a; color: #f0f2f5; border: 2px solid #6c8ebf; border-radius: 6px; }
+  input:focus { outline: 3px solid #8fb4e3; outline-offset: 1px; }
+  button { margin-top: 1em; font: inherit; font-weight: 600; cursor: pointer; background: #6c8ebf; color: #10131a; border: 0; border-radius: 6px; padding: 0.55em 1.3em; }
+  button:hover { background: #8fb4e3; }
+  #error { margin: 0 0 1em; padding: 0.6em 0.8em; border-left: 4px solid #e5534b; background: #2a1f21; color: #ffb4ae; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<p id="status" role="status">Opening the brief…</p>
+<form id="unlock" hidden>
+  <h1>Daily Brief</h1>
+  <p id="error" role="alert" hidden></p>
+  <label for="key">Key</label>
+  <p class="hint" id="key-hint">Paste the key, or the full link that contains it.</p>
+  <input id="key" name="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-hint">
+  <button type="submit">Open</button>
+</form>
+<script>
+(function () {
+  var BUILD = "2026-12-12T05:00:19";
+  var status = document.getElementById('status');
+  var form = document.getElementById('unlock');
+  var input = document.getElementById('key');
+  var error = document.getElementById('error');
+
+  function stored() { try { return localStorage.getItem('brief-key'); } catch (e) { return null; } }
+  function store(k) { try { localStorage.setItem('brief-key', k); } catch (e) {} }
+  function forget() { try { localStorage.removeItem('brief-key'); } catch (e) {} }
+
+  function keyIn(text) {
+    var m = /k=([A-Za-z0-9_-]+)/.exec(text);
+    return m ? m[1] : text.trim();
+  }
+
+  function ask(message) {
+    status.hidden = true;
+    form.hidden = false;
+    error.textContent = message || '';
+    error.hidden = !message;
+    input.focus();
+  }
+
+  function open(k) {
+    form.hidden = true;
+    status.hidden = false;
+    status.textContent = 'Opening the brief…';
+    fetch('brief.bin?b=' + encodeURIComponent(BUILD), { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.arrayBuffer();
+      })
+      .then(function (buf) {
+        var data = new Uint8Array(buf);
+        var raw = Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); });
+        return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
+          .then(function (ck) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(0, 12) }, ck, data.subarray(12)); })
+          .then(function (plain) {
+            store(k);
+            document.open();
+            document.write(new TextDecoder().decode(plain));
+            document.close();
+          }, function () {
+            forget();
+            ask('That key does not open this page. Check that the whole key was copied.');
+          });
+      }, function () {
+        status.textContent = 'Could not load the brief. Check the connection, then reload the page.';
+      });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var k = keyIn(input.value);
+    if (!k) { ask('Enter the key.'); return; }
+    open(k);
+  });
+
+  var fromLink = /(?:^#|&)k=([A-Za-z0-9_-]+)/.exec(location.hash);
+  var k = fromLink ? fromLink[1] : stored();
+  if (k) open(k); else ask('');
+})();
+</script>
+</body>
+</html>
